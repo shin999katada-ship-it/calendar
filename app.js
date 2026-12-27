@@ -64,7 +64,9 @@ function palette(bg){
  COL.cal=['カレンダーの色',shade(248,.16,ct(dk?5:3.8))];
 }
 palette('#ffffff');
-const xcol=c=>{if(/^x[0-9a-f]{6}$/.test(c)&&!COL[c])COL[c]=['選んだ色','#'+c.slice(1)];return c};
+// 予定名はどの予定も背景と同じ色。自由に選んだ色が背景に近いときは、読めるところまで帯の色を濃く（暗い背景では明るく）する
+const fitX=c=>{const h='#'+c.slice(1);let v=h;for(let t=0;t<1&&con(v,T.bg)<2.8;t+=.04)v=mix(h,T.ink,t);return v};
+const xcol=c=>{if(/^x[0-9a-f]{6}$/.test(c)&&!COL[c])COL[c]=['選んだ色',fitX(c)];return c};
 const cid=c=>COL[xcol(c)]?c:OLD[c]||'cal';
 const con=(a,b)=>{a=lum(a)+.05;b=lum(b)+.05;return a>b?a/b:b/a};
 const cname=c=>S.names[c]||COL[c][0];
@@ -73,14 +75,14 @@ let T={bg:'#ffffff',ink:'#1c1c1e'};
 function theme(){
  const a=document.documentElement,dt=a.dataset.theme,dark=dt?dt==='dark':matchMedia('(prefers-color-scheme:dark)').matches;
  const bg=S.bg||(dark?'#141416':'#ffffff'),L=lum(bg),dk=L<.2,ink=dk?'#f5f5f7':'#1c1c1e';
- T={bg,ink};palette(bg);const v={bg,ink,num:mix(bg,ink,.62),sub:mix(bg,ink,dk?.68:.7),line:mix(bg,ink,dk?.24:.19),fill:mix(bg,ink,dk?.12:.065),head:mix(bg,ink,dk?.2:.13),red:dk?'#ff5a5f':'#d9282f',blue:dk?'#2f7cf0':'#1f6fe0',sat:dk?'#7fb2ff':'#1f6fe0'};
+ T={bg,ink};palette(bg);for(const c in COL)if(c[0]==='x')COL[c][1]=fitX(c);const v={bg,ink,num:mix(bg,ink,.62),sub:mix(bg,ink,dk?.68:.7),line:mix(bg,ink,dk?.24:.19),fill:mix(bg,ink,dk?.12:.065),head:mix(bg,ink,dk?.2:.13),red:dk?'#ff5a5f':'#d9282f',blue:dk?'#2f7cf0':'#1f6fe0',sat:dk?'#7fb2ff':'#1f6fe0'};
  for(const k in v)a.style.setProperty('--'+k,v[k]);
  a.style.colorScheme=dk?'dark':'light';
 }
 function paint(e){
  const c=COL[e.color][1],half=(e.fill||S.fill)==='half';
- if(half)return`background:${mix(T.bg,c,.34)};color:${T.ink}`;
- return`background:${c};color:${con(c,T.bg)>=2.8||con(c,T.bg)>=con(c,T.ink)?T.bg:T.ink}`;
+ let b=c;if(half)for(let t=.5;t<=1;t+=.05){b=mix(T.bg,c,Math.min(1,t));if(con(b,T.bg)>=2.4)break} // 半透明：文字が読める範囲で薄くする
+ return`background:${b};color:${T.bg}`;
 }
 
 /* ---------- データ ---------- */
@@ -666,7 +668,7 @@ function drawChips(){
  $('ct').textContent='色：'+cname(e.color);
  $('ch').innerHTML=a.map(c=>`<button type="button" class="chip" data-c="${c}" aria-pressed="${e.color===c}"><span class="d" style="--c:${COL[c][1]}"></span>${esc(cname(c))}</button>`).join('');
 }
-const cpick=(id,c)=>`<label class="${c[0]==='x'?'sel':''}" style="--c:${COL[c][1]}"><i></i><input type="color" id="${id}" aria-label="好きな色を選ぶ" value="${COL[c][1]}"></label>`;
+const cpick=(id,c)=>`<label class="${c[0]==='x'?'sel':''}" style="--c:${COL[c][1]}"><i></i><input type="color" id="${id}" aria-label="好きな色を選ぶ" value="${c[0]==='x'?'#'+c.slice(1):COL[c][1]}"></label>`;
 const PT='<p class="p">虹色の丸を押すと、グリッドやスペクトラムから好きな色を選べます。</p>';
 // 選んでいる途中で画面を作り直すと色選びが閉じるので、印だけを付け替える
 let xT=0,xP=null;
