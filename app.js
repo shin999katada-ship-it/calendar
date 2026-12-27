@@ -555,10 +555,10 @@ function parse(src){
 
 /* ---------- 入力欄 ---------- */
 let fs={};
-const fld=v=>`<label class="sw">終日<input type="checkbox" role="switch" id="allday" ${v.all?'checked':''}></label>
+const fld=v=>`<label>予定名<input id="title" placeholder="例：7:00-12:00 実験" maxlength="200" autocomplete="off" value="${esc(v.title)}"></label><p id="err" role="alert" hidden></p><label class="sw">終日<input type="checkbox" role="switch" id="allday" ${v.all?'checked':''}></label>
 <div class="dt" id="d1"><label>開始の日付<input type="date" id="start" value="${esc(v.start)}"></label><label id="l1">時刻<input type="time" id="st" value="${esc(v.st)}"></label></div>
 <div class="dt" id="d2"><label>終了の日付<input type="date" id="end" value="${esc(v.end)}"></label><label id="l2">時刻<input type="time" id="et" value="${esc(v.et)}"></label></div>
-<p id="err" role="alert" hidden></p><label>予定名<input id="title" placeholder="例：7:00-12:00 実験" maxlength="200" autocomplete="off" value="${esc(v.title)}"></label>`;
+`;
 // 予定の詳細：日付と時刻は、文字をタップするとその場で選べる（透明な入力欄を重ねている）
 const dpill=(id,t,v,l)=>`<span class="pl"${t==='time'?` id="${id==='st'?'l1':'l2'}"`:''}><b id="${id}T"></b><input type="${t}" id="${id}" aria-label="${l}" value="${esc(v)}"></span>`;
 const dform=v=>`<p id="err" role="alert" hidden></p><div class="dr2" id="d1"><em>開始</em>${dpill('start','date',v.start,'開始の日付')}${dpill('st','time',v.st,'開始の時刻')}</div><div class="dr2" id="d2"><em>終了</em>${dpill('end','date',v.end,'終了の日付')}${dpill('et','time',v.et,'終了の時刻')}</div>`;
@@ -737,7 +737,7 @@ let ge=null,ce=null,dc=''; // 編集中のグループ・追加中の色・削�
 function holdDel(box){
  let tm=0,x=0,y=0;const off=()=>clearTimeout(tm);
  box.addEventListener('pointerdown',e=>{off();const q=e.target.closest('[data-s]');if(e.button||!q||e.target.closest('.h,.st'))return;x=e.clientX;y=e.clientY;
-  tm=setTimeout(()=>{const c=q.dataset.s;if(!q.isConnected||dc===c)return;navigator.vibrate?.(10);if(c==='cal')return toast('「カレンダーの色」は削除できません');document.activeElement?.blur?.();dc=c;drawSet()},480)});
+  tm=setTimeout(()=>{const c=q.dataset.s;if(!q.isConnected||dc===c)return;navigator.vibrate?.(10);if(c==='cal')return toast('「カレンダーの色」は削除や変更ができません');document.activeElement?.blur?.();if(ce?.from)ce=null;dc=c;drawSet()},480)});
  box.addEventListener('pointermove',e=>{if(Math.hypot(e.clientX-x,e.clientY-y)>8)off()});
  for(const t of['pointerup','pointercancel','pointerleave'])box.addEventListener(t,off);
 }
@@ -748,11 +748,19 @@ async function delCol(c){
  await put('cal');drawSet();
  toast(`「${nm}」を削除しました`,async()=>{if(o.names[c])S.names[c]=o.names[c];S.used=o.used;S.order=o.order;S.hc=o.hc;S.groups=S.groups.map(g=>{const b=o.groups.find(q=>q.id===g.id);return b?{...g,cols:b.cols}:g});saveS();await put(c);drawSet()});
 }
-const delRow=c=>{const n=[...N.values()].filter(n=>n.e.color===c).length;return`<div class="r" style="padding:0" data-s="${c}"><span class="d" style="--c:${COL[c][1]}"></span><span class="n">「${esc(cname(c))}」を削除しますか？${n?`<br><em>この色の予定${n}件は残り、「カレンダーの色」に変わります</em>`:''}</span><button class="st rd" data-dc="1">削除</button><button class="st" data-dc="0">やめる</button></div>`};
+async function moveCol(c,n,nm){ // 色 c を n に変える。その色の予定・グループ・並び・表示の設定も引き継ぐ
+ const o=structuredClone(S),to=a=>a.map(v=>v===c?n:v),old=cname(c);
+ const ids=n===c?[]:[...N.values()].filter(q=>q.e.color===c).map(q=>q.e.id),put=(a,b)=>Promise.all(ids.filter(i=>N.get(i)?.e.color===a).map(i=>write(i,{...raw(N.get(i).e),color:b})));
+ S.order=to(colsUsed());S.used=to(S.used);if(!S.used.includes(n))S.used.push(n);S.hc=to(S.hc);S.groups=S.groups.map(g=>({...g,cols:to(g.cols)}));if(ge)ge.cols=to(ge.cols);
+ delete S.names[c];if(nm)S.names[n]=nm;saveS();await put(c,n);drawSet();
+ toast(`「${old}」を変更しました`,async()=>{delete S.names[n];if(o.names[c])S.names[c]=o.names[c];S.used=o.used;S.order=o.order;S.hc=o.hc;S.groups=S.groups.map(g=>{const b=o.groups.find(q=>q.id===g.id);return b?{...g,cols:b.cols}:g});saveS();await put(n,c);drawSet()});
+}
+const ceHTML=()=>`<div style="margin-top:12px"><label class="lb">色の名前<input id="cn" placeholder="例：実験" maxlength="40" autocomplete="off" value="${esc(ce.name)}" style="color:var(--ink);margin-top:3px"></label><div class="row">${seg([['l','明るい'],['','ふつう'],['d','暗い']],ce.t,'nt')}</div><div class="cg">${PAL.map(i=>{const c='c'+i+ce.t;return`<button data-nc="${i}" aria-label="${esc(cname(c))}" aria-pressed="${!ce.x&&ce.i===i}"><i style="--c:${COL[c][1]}"></i></button>`}).join('')}${cpick('xn',ce.x||'c'+ce.i+ce.t)}</div>${PT}${!ce.from&&!ce.x&&S.names['c'+ce.i+ce.t]?`<p class="p">この色には「${esc(S.names['c'+ce.i+ce.t])}」という名前が付いています。追加すると新しい名前に変わります。</p>`:''}<div class="row"><button class="go" data-ns="1">${ce.from?'変更する':'追加'}</button><button class="gy" data-ns="0">やめる</button></div></div>`;
+const delRow=c=>{if(ce?.from===c)return`<div data-s="${c}">${ceHTML()}</div>`;const n=[...N.values()].filter(n=>n.e.color===c).length;return`<div data-s="${c}"><div class="r" style="padding:0"><span class="d" style="--c:${COL[c][1]}"></span><span class="n">「${esc(cname(c))}」<br><em>${n?`予定${n}件。削除しても予定は残り、「カレンダーの色」に変わります`:'この色の予定はありません'}</em></span></div><div class="row" style="margin:0 0 10px"><button class="st" data-dc="e">色を変える</button><button class="st rd" data-dc="1">削除</button><button class="st" data-dc="0">やめる</button></div></div>`};
 function openSet(){ge=ce=imp=null;dc='';openSheet('set','設定','',true);drawSet()}
 function drawSet(){
  if(sk!=='set')return;const y=sb.scrollTop,cs=colsUsed(),cust=S.bg&&!BG.some(b=>b[1]===S.bg),hd='<span class="h" role="img" aria-label="並べ替え">≡</span>';
- sb.innerHTML=`<section><h3>色の名前と表示・非表示</h3><div id="sc">${cs.map(c=>c===dc?delRow(c):`<div class="r" style="padding:0" data-s="${c}">${hd}<span class="d" style="--c:${COL[c][1]}"></span><span class="n"><input data-nm="${c}" aria-label="${esc(COL[c][0])}の名前" placeholder="${esc(COL[c][0])}" maxlength="40" value="${esc(S.names[c]||'')}"></span><button class="st" data-hc="${c}" aria-pressed="${!S.hc.includes(c)}">${S.hc.includes(c)?'非表示':'表示中'}</button></div>`).join('')||'<p class="p">予定に使った色と、名前を付けた色が、ここに出ます。</p>'}</div>${cs.length?'<p class="p">色を長押しすると削除できます。</p>':''}${ce?`<div style="margin-top:12px"><label class="lb">色の名前<input id="cn" placeholder="例：実験" maxlength="40" autocomplete="off" value="${esc(ce.name)}" style="color:var(--ink);margin-top:3px"></label><div class="row">${seg([['l','明るい'],['','ふつう'],['d','暗い']],ce.t,'nt')}</div><div class="cg">${PAL.map(i=>{const c='c'+i+ce.t;return`<button data-nc="${i}" aria-label="${esc(cname(c))}" aria-pressed="${!ce.x&&ce.i===i}"><i style="--c:${COL[c][1]}"></i></button>`}).join('')}${cpick('xn',ce.x||'c'+ce.i+ce.t)}</div>${PT}${!ce.x&&S.names['c'+ce.i+ce.t]?`<p class="p">この色には「${esc(S.names['c'+ce.i+ce.t])}」という名前が付いています。追加すると新しい名前に変わります。</p>`:''}<div class="row"><button class="go" data-ns="1">追加</button><button class="gy" data-ns="0">やめる</button></div></div>`:'<div class="row"><button class="gy" data-na="1">＋ 色を追加</button></div>'}</section>
+ sb.innerHTML=`<section><h3>色の名前と表示・非表示</h3><div id="sc">${cs.map(c=>c===dc?delRow(c):`<div class="r" style="padding:0" data-s="${c}">${hd}<span class="d" style="--c:${COL[c][1]}"></span><span class="n"><input data-nm="${c}" aria-label="${esc(COL[c][0])}の名前" placeholder="${esc(COL[c][0])}" maxlength="40" value="${esc(S.names[c]||'')}"></span><button class="st" data-hc="${c}" aria-pressed="${!S.hc.includes(c)}">${S.hc.includes(c)?'非表示':'表示中'}</button></div>`).join('')||'<p class="p">予定に使った色と、名前を付けた色が、ここに出ます。</p>'}</div>${cs.length?'<p class="p">色を長押しすると、色の変更と削除ができます。</p>':''}${ce&&!ce.from?ceHTML():'<div class="row"><button class="gy" data-na="1">＋ 色を追加</button></div>'}</section>
 <section><h3>グループ</h3><div id="sg">${S.groups.map(g=>`<div class="r" style="padding:0" data-s="${esc(g.id)}">${hd}${dots(g)}<button class="n" style="text-align:left;padding:0" data-ge="${esc(g.id)}">${esc(g.name)}<br><em>編集</em></button><button class="st" data-hg="${esc(g.id)}" aria-pressed="${!S.hg.includes(g.id)}">${S.hg.includes(g.id)?'非表示':'表示中'}</button></div>`).join('')}</div>${ge?`<div class="f" style="margin-top:8px"><input id="gn" placeholder="グループの名前" aria-label="グループの名前" maxlength="40" value="${esc(ge.name)}"><div>${cs.map(c=>`<button class="r" data-gc="${c}" aria-pressed="${ge.cols.includes(c)}"><span class="d" style="--c:${COL[c][1]}"></span><span class="n">${esc(cname(c))}</span><em>${ge.cols.includes(c)?'✓ 入れる':'入れない'}</em></button>`).join('')||'<p class="p">先に予定へ色を付けてください。</p>'}</div><div class="row"><button class="go" data-gs="1">保存</button><button class="gy" data-gs="0">やめる</button>${ge.id?'<button class="rd" data-gs="d">グループを削除</button>':''}</div></div>`:'<div class="row"><button class="gy" data-ge="">＋ グループを作る</button><button class="gy" data-a="1">すべて表示</button></div>'}</section>
 <section><h3>背景の色</h3><div class="cg"><button data-bg="" aria-label="標準" aria-pressed="${!S.bg}"><i style="background:linear-gradient(135deg,#fff 50%,#141416 50%)"></i></button>${BG.map(b=>`<button data-bg="${b[1]}" aria-label="${b[0]}" aria-pressed="${S.bg===b[1]}"><i style="--c:${b[1]}"></i></button>`).join('')}<label class="${cust?'sel':''}" style="--c:${S.bg||'#ffffff'}"><i></i><input type="color" id="bgc" aria-label="好きな色" value="${cust?S.bg:'#ffffff'}"></label></div><p class="p">左端が標準、虹色の丸でグリッドやスペクトラムから好きな色を選べます。</p></section>
 <section><h3>週の始まり</h3>${seg([['mon','月曜日'],['sun','日曜日']],S.ws,'ws')}</section>
@@ -781,13 +789,15 @@ sb.addEventListener('click',e=>{
  if(d.na){ce={i:PAL.find(i=>!S.names['c'+i])??0,t:'',name:'',x:''};drawSet();typeIn($('cn'));return}
  if('nt'in d){ce.t=d.nt;ce.x='';return drawSet()}
  if(d.nc){ce.i=+d.nc;ce.x='';return drawSet()}
- if(d.ns==='0'){ce=null;return drawSet()}
+ if(d.ns==='0'){ce=null;dc='';return drawSet()}
  if('ge'in d){const g=S.groups.find(g=>g.id===d.ge);ge=g?structuredClone(g):{id:'',name:'',cols:[]};drawSet();typeIn($('gn'));return}
  if(d.gc){flip(ge.cols,d.gc);return drawSet()}
  if(d.gs==='0'){ge=null;return drawSet()}
  if(d.dc==='0'){dc='';return drawSet()}
+ if(d.dc==='e'){const m=/^c(\d+)([ld]?)$/.exec(dc);ce={from:dc,i:m?+m[1]:PAL[0],t:m?m[2]:'',x:m?'':dc,name:S.names[dc]||''};return drawSet()}
  if(guard())return;
  if(d.dc){const c=dc;dc='';return run(b,()=>delCol(c))}
+ if(d.ns&&ce.from){const c=ce.from,n=ce.x||'c'+ce.i+ce.t,nm=ce.name.trim();if(n!==c&&colsUsed().includes(n))return toast(`この色は「${cname(n)}」で使っています。別の色を選んでください`);ce=null;dc='';return run(b,()=>moveCol(c,n,nm))}
  if(d.ns){const n=ce.name.trim();if(!n)return toast('色の名前を入れてください');S.names[ce.x||'c'+ce.i+ce.t]=n;ce=null}
  else if('bg'in d)S.bg=d.bg;else if(d.ws)S.ws=d.ws;else if(d.sf)S.fill=d.sf;else if(d.hc)flip(S.hc,d.hc);else if(d.hg)flip(S.hg,d.hg);else if(d.a)all(true);
  else if(d.gs==='d'){S.groups=S.groups.filter(g=>g.id!==ge.id);S.hg=S.hg.filter(i=>i!==ge.id);ge=null}
